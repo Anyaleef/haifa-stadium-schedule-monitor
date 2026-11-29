@@ -11,7 +11,7 @@ import requests
 from bs4 import BeautifulSoup
 
 # CONSTANTS
-URL = "https://www.haifa-stadium.co.il/%D7%9C%D7%95%D7%97_%D7%94%D7%9E%D7%A9%D7%97%D7%A7%D7%99%D7%9D_%D7%91%D7%90%D7%A6%D7%98%D7%93%D7%99%D7%95%D7%9F/"
+URL = "https://haifa-stadium.co.il/%D7%9C%D7%95%D7%97_%D7%94%D7%9E%D7%A9%D7%97%D7%A7%D7%99%D7%9D_%D7%91%D7%90%D7%A6%D7%98%D7%93%D7%99%D7%95%D7%9F/"
 STATE_FILE = "state.json"
 MAX_HISTORY_ENTRIES = 100
 
@@ -26,90 +26,28 @@ TIME_PATTERN = re.compile(
 )
 
 # WEBSITE PARSING
-def fetch_page_lines():
-    max_attempts = 2
+def fetch_schedule_html():
+    retry_delays = (0, 15, 60)
+    for attempt, delay in enumerate(retry_delays, start=1):
+        if delay:
+            print(f"Retrying the stadium website in {delay} seconds...", flush=True)
+            time.sleep(delay)
 
-    for attempt in range(1, max_attempts + 1):
+        print(f"Fetching stadium website (attempt {attempt}/{len(retry_delays)})...", flush=True)
         try:
-            print(
-                f"Fetching stadium website "
-                f"(attempt {attempt}/{max_attempts})..."
-            )
-
             response = requests.get(
                 URL,
-                timeout=20,
-                headers={
-                    "User-Agent":
-                        "Mozilla/5.0 "
-                        "(compatible; HaifaStadiumMonitor/1.0)"
-                },
+                timeout=(20, 30),
+                headers={"User-Agent": "Mozilla/5.0 (compatible; HaifaStadiumMonitor/1.0)"},
             )
-
             response.raise_for_status()
-            break
-
-        except (
-            requests.exceptions.Timeout,
-            requests.exceptions.ConnectionError,
-        ) as error:
-            if attempt == max_attempts:
+            return response.text
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as error:
+            if attempt == len(retry_delays):
                 raise RuntimeError(
-                    "Could not connect to the stadium website "
-                    f"after {max_attempts} attempts."
+                    f"Could not connect to the stadium website after {attempt} attempts."
                 ) from error
-
-            print(
-                "Website connection failed. "
-                "Retrying in 60 seconds..."
-            )
-
-            time.sleep(60)
-
-    soup = BeautifulSoup(response.text, "html.parser")
-
-    # remove page elements unrelated to the game schedule
-    for tag in soup(["script", "style", "nav", "footer", "header"]):
-        tag.decompose()
-
-    lines = []
-
-    for text in soup.stripped_strings:
-        cleaned = re.sub(r"\s+", " ", text).strip()
-
-        if cleaned:
-            lines.append(cleaned)
-
-    return lines
-
-
-def get_schedule_section(lines):
-    """
-    Keep only the part of the page containing the game schedule.
-    """
-
-    heading = "לוח המשחקים באצטדיון"
-
-    heading_positions = [
-        i for i, line in enumerate(lines)
-        if line == heading
-    ]
-
-    if not heading_positions:
-        raise RuntimeError("Could not find the stadium schedule section.")
-
-    # The page contains the heading more than once.
-    # The last occurrence is the one directly before the games.
-    start = heading_positions[-1] + 1
-
-    end = len(lines)
-
-    for i in range(start, len(lines)):
-        if lines[i].startswith("איך מגיעים לאצטדיון"):
-            end = i
-            break
-
-    return lines[start:end]
+            print(f"Stadium website request failed: {type(error).__name__}.", flush=True)
 
 
 def parse_date(date_text):
@@ -131,74 +69,49 @@ def parse_date(date_text):
     }
 
 
-# Use the card's status/link text to distinguish the two known layouts.
-DETAILS_LABEL = "לפרטים נוספים"
-FINISHED_LABEL = "הסתיים"
-COMPETITION_PREFIX = re.compile(r"^(?:ליג[תה]|גביע)(?:\s|$)")
-
-
-def is_match_label(value):
-    return value.startswith(DETAILS_LABEL) or value == FINISHED_LABEL
-
-
-def is_team_name(value):
-    return (
-        bool(value)
-        and any(character.isalpha() for character in value)
-        and not is_match_label(value)
-        and not COMPETITION_PREFIX.match(value)
-        and not DATE_PATTERN.search(value)
-    )
-
-
-def extract_games(schedule_lines, today=None):
-    if today is None:
-        today = datetime.now(ISRAEL_TZ).date().isoformat()
+def extract_games(html, today):
+    soup = BeautifulSoup(html, "html.parser")
+    schedule = soup.select_one("section.sos-mx")
+    if schedule is None:
+        raise RuntimeError("Could not find the stadium schedule section.")
 
     games_by_id = {}
-    for i, line in enumerate(schedule_lines):
-        parsed_date = parse_date(line)
-        if not parsed_date or parsed_date["iso"] < today:
+    for card in schedule.select("article.somt-card:not(.somt-status-finished)"):
+        metadata = [field.get_text(strip=True) for field in card.select(".somt-meta-item")]
+        dates = [value for value in metadata if DATE_PATTERN.search(value)]
+        if len(dates) != 1:
+            raise RuntimeError("A stadium match card has a missing or ambiguous date.")
+
+        parsed_date = parse_date(dates[0])
+        if parsed_date["iso"] < today:
             continue
 
-        next_index = i + 1
-        time = None
-        if next_index < len(schedule_lines):
-            possible_time = schedule_lines[next_index]
-            if TIME_PATTERN.fullmatch(possible_time):
-                time = datetime.strptime(possible_time, "%H:%M").strftime("%H:%M")
-                next_index += 1
-
-        marker = schedule_lines[next_index] if next_index < len(schedule_lines) else ""
-        if marker == FINISHED_LABEL:
-            continue
-
-        if marker.startswith(DETAILS_LABEL) and i >= 3:
-            team1, team2, competition = schedule_lines[i - 3:i]
-        elif marker and not is_match_label(marker) and i >= 2:
-            competition, team1 = schedule_lines[i - 2:i]
-            team2 = marker
-        else:
+        home = card.select_one(".somt-home")
+        away = card.select_one(".somt-away")
+        competition = card.select_one(".somt-subtitle") or card.select_one(".somt-badge")
+        if home is None or away is None or competition is None:
             raise RuntimeError(f"Incomplete stadium fixture for {parsed_date['iso']}.")
 
-        if (
-            not is_team_name(team1)
-            or not is_team_name(team2)
-            or normalize_text(team1) == normalize_text(team2)
-            or not any(character.isalpha() for character in competition)
-            or is_match_label(competition)
-            or DATE_PATTERN.search(competition)
-        ):
-            raise RuntimeError(f"Unrecognized stadium fixture layout for {parsed_date['iso']}.")
+        team1 = home.get_text(" ", strip=True)
+        team2 = away.get_text(" ", strip=True)
+        competition_name = competition.get_text(" ", strip=True)
+        if not all((team1, team2, competition_name)) or normalize_text(team1) == normalize_text(team2):
+            raise RuntimeError(f"Invalid stadium fixture for {parsed_date['iso']}.")
+
+        times = [value for value in metadata if TIME_PATTERN.fullmatch(value)]
+        if len(times) > 1:
+            raise RuntimeError(f"Ambiguous kickoff time for {parsed_date['iso']}.")
 
         game = {
             "date": parsed_date["iso"],
             "display_date": parsed_date["display"],
-            "time": time,
+            "time": datetime.strptime(times[0], "%H:%M").strftime("%H:%M") if times else None,
             "team1": team1,
             "team2": team2,
-            "competition": competition,
+            "competition": competition_name,
         }
+
+        # The stadium repeats the featured match in the full schedule.
         key = game_id(game)
         previous = games_by_id.get(key)
         if previous is not None and find_changes(previous, game):
@@ -456,10 +369,9 @@ def main():
         print("Schedule reset pending. Start a fresh manual workflow run to publish the schedule.")
         return
 
-    lines = fetch_page_lines()
-    schedule_lines = get_schedule_section(lines)
+    html = fetch_schedule_html()
     today = datetime.now(ISRAEL_TZ).date().isoformat()
-    current_games = extract_games(schedule_lines, today=today)
+    current_games = extract_games(html, today)
 
     print(f"Found {len(current_games)} games.")
 
