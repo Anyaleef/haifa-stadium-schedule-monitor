@@ -131,48 +131,97 @@ def parse_date(date_text):
     }
 
 
-def extract_games(schedule_lines):
-    games = []
+# Use the card's status/link text to distinguish the two known layouts.
+DETAILS_LABEL = "לפרטים נוספים"
+FINISHED_LABEL = "הסתיים"
+COMPETITION_PREFIX = re.compile(r"^(?:ליג[תה]|גביע)(?:\s|$)")
 
+
+def is_match_label(value):
+    return value.startswith(DETAILS_LABEL) or value == FINISHED_LABEL
+
+
+def is_team_name(value):
+    return (
+        bool(value)
+        and any(character.isalpha() for character in value)
+        and not is_match_label(value)
+        and not COMPETITION_PREFIX.match(value)
+        and not DATE_PATTERN.search(value)
+    )
+
+
+def extract_games(schedule_lines, today=None):
+    if today is None:
+        today = datetime.now(ISRAEL_TZ).date().isoformat()
+
+    games_by_id = {}
     for i, line in enumerate(schedule_lines):
         parsed_date = parse_date(line)
-
-        if not parsed_date:
+        if not parsed_date or parsed_date["iso"] < today:
             continue
 
-        if i < 2:
-            continue
-
-        competition = schedule_lines[i - 2]
-        team1 = schedule_lines[i - 1]
-
+        next_index = i + 1
         time = None
-        team2_index = i + 1
-
-        if i + 1 < len(schedule_lines):
-            possible_time = schedule_lines[i + 1]
-
+        if next_index < len(schedule_lines):
+            possible_time = schedule_lines[next_index]
             if TIME_PATTERN.fullmatch(possible_time):
-                time = possible_time
-                team2_index = i + 2
+                time = datetime.strptime(possible_time, "%H:%M").strftime("%H:%M")
+                next_index += 1
 
-        if team2_index >= len(schedule_lines):
+        marker = schedule_lines[next_index] if next_index < len(schedule_lines) else ""
+        if marker == FINISHED_LABEL:
             continue
 
-        team2 = schedule_lines[team2_index]
+        if marker.startswith(DETAILS_LABEL) and i >= 3:
+            team1, team2, competition = schedule_lines[i - 3:i]
+        elif marker and not is_match_label(marker) and i >= 2:
+            competition, team1 = schedule_lines[i - 2:i]
+            team2 = marker
+        else:
+            raise RuntimeError(f"Incomplete stadium fixture for {parsed_date['iso']}.")
 
-        games.append(
-            {
-                "date": parsed_date["iso"],
-                "display_date": parsed_date["display"],
-                "time": time,
-                "team1": team1,
-                "team2": team2,
-                "competition": competition,
-            }
+        if (
+            not is_team_name(team1)
+            or not is_team_name(team2)
+            or normalize_text(team1) == normalize_text(team2)
+            or not any(character.isalpha() for character in competition)
+            or is_match_label(competition)
+            or DATE_PATTERN.search(competition)
+        ):
+            raise RuntimeError(f"Unrecognized stadium fixture layout for {parsed_date['iso']}.")
+
+        game = {
+            "date": parsed_date["iso"],
+            "display_date": parsed_date["display"],
+            "time": time,
+            "team1": team1,
+            "team2": team2,
+            "competition": competition,
+        }
+        key = game_id(game)
+        previous = games_by_id.get(key)
+        if previous is not None and find_changes(previous, game):
+            raise RuntimeError(f"Conflicting copies of a stadium fixture for {parsed_date['iso']}.")
+        games_by_id.setdefault(key, game)
+
+    return list(games_by_id.values())
+
+
+def validate_schedule_update(previous_index, current_index, today):
+    # Old dates normally roll off the board, and completed same-day matches
+    # can disappear after kickoff. Neither should count as a mass removal.
+    future_ids = {
+        key for key, game in previous_index.items() if game["date"] > today
+    }
+    removed = len(future_ids - current_index.keys())
+    added = len(current_index.keys() - previous_index.keys())
+    if (removed >= 2 and removed * 2 >= len(future_ids)) or added >= 8:
+        raise RuntimeError(
+            f"Suspicious stadium schedule update ({removed} future removals, "
+            f"{added} additions). Kept the last valid schedule."
         )
 
-    return games
 
 def normalize_text(text):
     return re.sub(r"\s+", " ", text.strip().lower())
@@ -399,7 +448,8 @@ def format_today_reminder(game):
 def main():
     lines = fetch_page_lines()
     schedule_lines = get_schedule_section(lines)
-    current_games = extract_games(schedule_lines)
+    today = datetime.now(ISRAEL_TZ).date().isoformat()
+    current_games = extract_games(schedule_lines, today=today)
 
     print(f"Found {len(current_games)} games.")
 
@@ -444,6 +494,8 @@ def main():
             game_id(game): game
             for game in current_games
         }
+
+        validate_schedule_update(previous_index, current_index, today)
 
         previous_ids = set(previous_index)
         current_ids = set(current_index)
@@ -535,10 +587,6 @@ def main():
 
         # ----- Removed games -----
 
-        today = datetime.now(
-            ISRAEL_TZ
-        ).date().isoformat()
-
         removed_ids = previous_ids - current_ids
 
         removed_games = [
@@ -579,10 +627,6 @@ def main():
         save_state(state)
 
     # ----- Today's reminder -----
-
-    today = datetime.now(
-        ISRAEL_TZ
-    ).date().isoformat()
 
     reminders_sent = set(
         state.get("reminders_sent", [])
