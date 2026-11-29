@@ -312,10 +312,11 @@ def send_telegram_message(message):
     response.raise_for_status()
 
 
-def format_new_games_message(games):
+def format_new_games_message(games, *, snapshot=False):
     count = len(games)
-
-    if count == 1:
+    if snapshot:
+        intro = "המשחקים הקרובים בסמי עופר לפי הלוח המעודכן:"
+    elif count == 1:
         intro = "נוסף משחק חדש ללוח:"
     else:
         intro = f"נוספו {count} משחקים חדשים ללוח:"
@@ -446,6 +447,15 @@ def format_today_reminder(game):
 
 
 def main():
+    state = load_state()
+    if (
+        state is not None
+        and state.get("announce_reset_schedule")
+        and os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+    ):
+        print("Schedule reset pending. Start a fresh manual workflow run to publish the schedule.")
+        return
+
     lines = fetch_page_lines()
     schedule_lines = get_schedule_section(lines)
     today = datetime.now(ISRAEL_TZ).date().isoformat()
@@ -459,9 +469,24 @@ def main():
             "The website structure may have changed."
         )
 
-    state = load_state()
+    # A deliberate reset sends one current schedule, not a batch of additions.
+    if state is not None and state.get("announce_reset_schedule"):
+        if any(state[key] for key in ("games", "reminders_sent", "history")):
+            raise RuntimeError("The schedule reset requires completely empty game state.")
 
-    # First run: save current schedule as baseline
+        current_games.sort(key=lambda game: (game["date"], game["time"] or ""))
+        announcement = format_new_games_message(current_games, snapshot=True)
+        if len(announcement) > 4000:
+            raise RuntimeError("The reset schedule is too long for one Telegram update.")
+        send_telegram_message(announcement)
+        state.pop("announce_reset_schedule")
+        state["games"] = current_games
+        add_history(state, "reset_schedule_announced", games_detected=len(current_games))
+        save_state(state)
+        print(f"Sent current schedule for {len(current_games)} game(s) after reset.")
+        return
+
+    # First run without a requested reset: establish a silent baseline.
     if state is None:
         state = {
             "games": current_games,
