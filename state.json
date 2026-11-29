@@ -1,6 +1,68 @@
 {
-  "games": [],
+  "games": [
+    {
+      "date": "2026-12-02",
+      "display_date": "02.12.2026",
+      "time": "20:30",
+      "team1": "מכבי חיפה",
+      "team2": "בית\"ר ירושלים",
+      "competition": "ליגת העל מחזור 12"
+    },
+    {
+      "date": "2026-12-05",
+      "display_date": "05.12.2026",
+      "time": "19:30",
+      "team1": "הפועל חיפה",
+      "team2": "מכבי חיפה",
+      "competition": "ליגת העל מחזור 13"
+    },
+    {
+      "date": "2026-12-14",
+      "display_date": "14.12.2026",
+      "time": "20:00",
+      "team1": "הפועל חיפה",
+      "team2": "הפועל ב\"ש",
+      "competition": "ליגת העל מחזור 14"
+    },
+    {
+      "date": "2026-12-21",
+      "display_date": "21.12.2026",
+      "time": "20:30",
+      "team1": "מכבי חיפה",
+      "team2": "מכבי ת\"א",
+      "competition": "ליגת העל מחזור 15"
+    },
+    {
+      "date": "2026-12-26",
+      "display_date": "26.12.2026",
+      "time": "17:30",
+      "team1": "מכבי חיפה",
+      "team2": "הפועל רעננה",
+      "competition": "גביע המדינה סיבוב ח'"
+    },
+    {
+      "date": "2026-12-30",
+      "display_date": "30.12.2026",
+      "time": "19:45",
+      "team1": "הפועל חיפה",
+      "team2": "מכבי נתניה",
+      "competition": "ליגת העל מחזור 16"
+    },
+    {
+      "date": "2027-01-02",
+      "display_date": "02.01.2027",
+      "time": "15:00",
+      "team1": "מכבי חיפה",
+      "team2": "הפועל ק\"ש",
+      "competition": "ליגת העל מחזור 17"
+    }
+  ],
   "reminders_sent": [],
-  "history": [],
-  "announce_reset_schedule": true
+  "history": [
+    {
+      "detected_at": "2026-11-29T18:57:12+02:00",
+      "type": "reset_schedule_announced",
+      "games_detected": 7
+    }
+  ]
 }
