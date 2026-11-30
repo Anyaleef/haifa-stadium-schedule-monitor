@@ -27,7 +27,7 @@ TIME_PATTERN = re.compile(
 
 # WEBSITE PARSING
 def fetch_schedule_html():
-    retry_delays = (0, 15, 60)
+    retry_delays = (0, 30, 90, 180, 300)
     for attempt, delay in enumerate(retry_delays, start=1):
         if delay:
             print(f"Retrying the stadium website in {delay} seconds...", flush=True)
