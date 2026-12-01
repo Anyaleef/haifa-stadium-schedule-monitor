@@ -122,8 +122,6 @@ The monitor is designed to fail visibly rather than silently accept an empty or 
 
 A competition-name change is treated as a different game identity. In that case, the monitor may report the previous entry as removed and the updated entry as newly added.
 
-## License
+## Third-party materials
 
-This project is licensed under the MIT License.
-The MIT License applies only to the original source code in this repository.
 Third-party names, trademarks, website content, and other third-party materials remain the property of their respective owners.
