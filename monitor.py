@@ -2,7 +2,7 @@ import time
 import json
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from html import escape
 from zoneinfo import ZoneInfo
 from copy import deepcopy
@@ -234,10 +234,11 @@ def format_new_games_message(games, *, snapshot=False):
     else:
         intro = f"נוספו {count} משחקים חדשים ללוח:"
 
-    message = (
-        "🟢 <b>עדכון לוח המשחקים</b>\n\n"
-        f"{intro}\n"
-    )
+    return format_game_list(games, "🟢 <b>עדכון לוח המשחקים</b>", intro)
+
+
+def format_game_list(games, heading, intro):
+    message = f"{heading}\n\n{intro}\n"
 
     for number, game in enumerate(games, start=1):
         time = game["time"] or "שעה טרם פורסמה"
@@ -359,6 +360,34 @@ def format_today_reminder(game):
     )
 
 
+def send_weekly_roundup(state, games, local_date):
+    days_since_sunday = (local_date.weekday() + 1) % 7
+    week_start = local_date - timedelta(days=days_since_sunday)
+    week_key = week_start.isoformat()
+    if state.get("weekly_roundup_checked_for") == week_key:
+        return
+
+    week_end = (week_start + timedelta(days=6)).isoformat()
+    weekly_games = sorted(
+        (game for game in games if local_date.isoformat() <= game["date"] <= week_end),
+        key=lambda game: (game["date"], game["time"] or "99:99", game_id(game)),
+    )
+    if weekly_games:
+        send_telegram_message(
+            format_game_list(
+                weekly_games,
+                "📆 <b>משחקי השבוע בסמי עופר</b>",
+                "המשחקים שנותרו השבוע לפי לוח המשחקים המעודכן:",
+            )
+        )
+        print(f"Sent weekly roundup for {len(weekly_games)} game(s).")
+    else:
+        print("No remaining games this week.")
+
+    state["weekly_roundup_checked_for"] = week_key
+    save_state(state)
+
+
 def main():
     state = load_state()
     if (
@@ -370,7 +399,8 @@ def main():
         return
 
     html = fetch_schedule_html()
-    today = datetime.now(ISRAEL_TZ).date().isoformat()
+    local_date = datetime.now(ISRAEL_TZ).date()
+    today = local_date.isoformat()
     current_games = extract_games(html, today)
 
     print(f"Found {len(current_games)} games.")
@@ -609,6 +639,9 @@ def main():
             f"{game['team1']} vs "
             f"{game['team2']}."
         )
+
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+        send_weekly_roundup(state, current_games, local_date)
 
 
 if __name__ == "__main__":
