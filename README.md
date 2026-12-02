@@ -28,6 +28,7 @@ The community is private, and join requests are reviewed before access is grante
 - Detects future games that disappear from the published schedule, while ignoring removals on or after the scheduled game date
 - Handles games whose kickoff time has not yet been published 
 - Sends a reminder on the day of a scheduled game
+- Sends a Telegram roundup of remaining games through Saturday on the first successful scheduled check each week (Sunday to Saturday, Israel time). Skips the message if no games remain that week.
 - Sends a Telegram warning if the website cannot be read or parsed correctly
 - Stores the latest schedule and a small event history in `state.json`
 - Runs automatically using GitHub Actions
