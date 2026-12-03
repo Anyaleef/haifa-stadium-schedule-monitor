@@ -2,7 +2,7 @@ import time
 import json
 import os
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from html import escape
 from zoneinfo import ZoneInfo
 from copy import deepcopy
@@ -16,6 +16,7 @@ STATE_FILE = "state.json"
 MAX_HISTORY_ENTRIES = 100
 
 ISRAEL_TZ = ZoneInfo("Asia/Jerusalem")
+HEBREW_WEEKDAYS = ("יום שני", "יום שלישי", "יום רביעי", "יום חמישי", "יום שישי", "שבת", "יום ראשון")
 
 DATE_PATTERN = re.compile(
     r"\b(\d{2}/\d{2}/(?:\d{2}|\d{4}))\b"
@@ -237,18 +238,22 @@ def format_new_games_message(games, *, snapshot=False):
     return format_game_list(games, "🟢 <b>עדכון לוח המשחקים</b>", intro)
 
 
-def format_game_list(games, heading, intro):
+def format_game_list(games, heading, intro, *, include_weekday=False):
     message = f"{heading}\n\n{intro}\n"
 
     for number, game in enumerate(games, start=1):
         time = game["time"] or "שעה טרם פורסמה"
+        display_date = game["display_date"]
+        if include_weekday:
+            weekday = date.fromisoformat(game["date"]).weekday()
+            display_date = f"{HEBREW_WEEKDAYS[weekday]}, {display_date}"
 
         message += (
             f"\n<b>{number}. "
             f"{escape(game['team1'])} נגד "
             f"{escape(game['team2'])}</b>\n"
             f"🏆 {escape(game['competition'])}\n"
-            f"📅 {escape(game['display_date'])}\n"
+            f"📅 {escape(display_date)}\n"
             f"🕗 {escape(time)}\n"
         )
 
@@ -378,6 +383,7 @@ def send_weekly_roundup(state, games, local_date):
                 weekly_games,
                 "📆 <b>משחקי השבוע בסמי עופר</b>",
                 "המשחקים שנותרו השבוע לפי לוח המשחקים המעודכן:",
+                include_weekday=True,
             )
         )
         print(f"Sent weekly roundup for {len(weekly_games)} game(s).")
