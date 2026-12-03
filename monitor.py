@@ -16,7 +16,7 @@ STATE_FILE = "state.json"
 MAX_HISTORY_ENTRIES = 100
 
 ISRAEL_TZ = ZoneInfo("Asia/Jerusalem")
-HEBREW_WEEKDAYS = ("יום שני", "יום שלישי", "יום רביעי", "יום חמישי", "יום שישי", "שבת", "יום ראשון")
+HEBREW_WEEKDAYS = ("יום שני", "יום שלישי", "יום רביעי", "יום חמישי", "יום שישי", "יום שבת", "יום ראשון")
 
 DATE_PATTERN = re.compile(
     r"\b(\d{2}/\d{2}/(?:\d{2}|\d{4}))\b"
@@ -382,7 +382,7 @@ def send_weekly_roundup(state, games, local_date):
             format_game_list(
                 weekly_games,
                 "📆 <b>משחקי השבוע בסמי עופר</b>",
-                "המשחקים שנותרו השבוע לפי לוח המשחקים המעודכן:",
+                "עד סוף השבוע הקרוב נותרו המשחקים הבאים:",
                 include_weekday=True,
             )
         )
