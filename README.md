@@ -21,7 +21,7 @@ The community is private, and join requests are reviewed before access is grante
 
 ## Features
 
-- Checks the official Haifa Stadium schedule page once per day
+- Checks the official Haifa Stadium schedule page every morning with two backup runs
 - Parses individual games into structured data: competition, teams, date, and kickoff time
 - Detects newly published games 
 - Detects changes to an existing game's date or kickoff time
@@ -96,7 +96,8 @@ python monitor.py
 
 ## Automation
 
-GitHub Actions runs the monitor automatically once per day. The workflow can also be triggered manually from the Actions tab.
+GitHub Actions schedules daily runs at 06:00, 10:35, and 12:45 Israel time. It runs one check at a time and reads the latest saved state before each attempt. The workflow can also be triggered manually from the Actions tab.
+Scheduled runs skip game-day reminders once the earlier of 15:00 Israel time or one hour before kickoff has passed.
 The workflow commits changes to `state.json` back to the repository so that each future run can compare the current schedule with the previously observed state.
 
 If the monitor encounters an unexpected error, it attempts to send a Telegram failure notification and then exits with an error so the GitHub Actions run is visibly marked as failed.
