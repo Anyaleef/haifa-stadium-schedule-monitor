@@ -2,7 +2,7 @@ import time
 import json
 import os
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time as clock_time, timedelta
 from html import escape
 from zoneinfo import ZoneInfo
 from copy import deepcopy
@@ -212,18 +212,27 @@ def send_telegram_message(message):
         f"{bot_token}/sendMessage"
     )
 
-    response = requests.post(
-        api_url,
-        data={
-            "chat_id": chat_id,
-            "text": message,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        },
-        timeout=20,
-    )
+    try:
+        response = requests.post(
+            api_url,
+            data={
+                "chat_id": chat_id,
+                "text": message,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            },
+            timeout=20,
+        )
+    
+        response.raise_for_status()
+        payload = response.json()
+    except (requests.RequestException, ValueError) as error:
+        raise RuntimeError(f"Telegram send failed ({type(error).__name__}).") from None
 
-    response.raise_for_status()
+    if payload.get("ok") is not True:
+        raise RuntimeError("Telegram did not accept the message.")
+
+    return payload["result"]["message_id"]
 
 
 def format_new_games_message(games, *, snapshot=False):
@@ -392,6 +401,16 @@ def send_weekly_roundup(state, games, local_date):
 
     state["weekly_roundup_checked_for"] = week_key
     save_state(state)
+
+
+def reminder_deadline(game, local_date):
+    afternoon = datetime.combine(local_date, clock_time(15), ISRAEL_TZ)
+    if not game["time"]:
+        return afternoon
+
+    kickoff_time = clock_time.fromisoformat(game["time"].zfill(5))
+    kickoff = datetime.combine(local_date, kickoff_time, ISRAEL_TZ)
+    return min(afternoon, kickoff - timedelta(hours=1))
 
 
 def main():
@@ -622,9 +641,14 @@ def main():
             )
             continue
 
-        send_telegram_message(
-            format_today_reminder(game)
-        )
+        if (
+            os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+            and datetime.now(ISRAEL_TZ) > reminder_deadline(game, local_date)
+        ):
+            print(f"Reminder deadline passed for {game['team1']} vs {game['team2']}.")
+            continue
+
+        message_id = send_telegram_message(format_today_reminder(game))
 
         reminders_sent.add(reminder_id)
 
@@ -636,6 +660,7 @@ def main():
             state,
             "game_day_reminder_sent",
             game=deepcopy(game),
+            telegram_message_id=message_id,
         )
 
         save_state(state)
