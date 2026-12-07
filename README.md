@@ -66,7 +66,10 @@ They are provided through environment variables and configured as GitHub Actions
 ```Text
 TELEGRAM_BOT_TOKEN
 TELEGRAM_CHAT_ID
+TELEGRAM_ERROR_CHAT_ID
 ```
+
+`TELEGRAM_CHAT_ID` is the group chat ID for game notices. `TELEGRAM_ERROR_CHAT_ID` is the private chat ID for failure alerts. Open a private chat with the bot and tap Start before enabling private alerts.
 
 ## Running locally
 
@@ -80,7 +83,8 @@ pip install -r requirements.txt
 
 ```powershell
 $env:TELEGRAM_BOT_TOKEN="your_bot_token"
-$env:TELEGRAM_CHAT_ID="your_chat_id"
+$env:TELEGRAM_CHAT_ID="your_group_chat_id"
+$env:TELEGRAM_ERROR_CHAT_ID="your_private_chat_id"
 
 python monitor.py
 ```
@@ -89,7 +93,8 @@ python monitor.py
 
 ```bash
 export TELEGRAM_BOT_TOKEN="your_bot_token"
-export TELEGRAM_CHAT_ID="your_chat_id"
+export TELEGRAM_CHAT_ID="your_group_chat_id"
+export TELEGRAM_ERROR_CHAT_ID="your_private_chat_id"
 
 python monitor.py
 ```
@@ -100,7 +105,7 @@ GitHub Actions schedules daily runs at 06:00, 10:35, and 12:45 Israel time. It r
 Scheduled runs skip game-day reminders once the earlier of 15:00 Israel time or one hour before kickoff has passed.
 The workflow commits changes to `state.json` back to the repository so that each future run can compare the current schedule with the previously observed state.
 
-If the monitor encounters an unexpected error, it attempts to send a Telegram failure notification and then exits with an error so the GitHub Actions run is visibly marked as failed.
+If the monitor encounters an unexpected error, it attempts to send a private Telegram alert and marks the GitHub Actions run as failed. If the private chat ID is missing or Telegram delivery fails, the alert stays in the Actions log.
 
 ## Project structure
 

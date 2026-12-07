@@ -203,9 +203,10 @@ def add_history(state, event_type, **data):
 
 
 
-def send_telegram_message(message):
+def send_telegram_message(message, *, chat_id=None):
     bot_token = os.environ["TELEGRAM_BOT_TOKEN"]
-    chat_id = os.environ["TELEGRAM_CHAT_ID"]
+    if chat_id is None:
+        chat_id = os.environ["TELEGRAM_CHAT_ID"]
 
     api_url = (
         f"https://api.telegram.org/bot"
@@ -683,8 +684,11 @@ if __name__ == "__main__":
         print(f"Monitor failed: {error}")
 
         try:
+            error_chat_id = os.environ.get("TELEGRAM_ERROR_CHAT_ID", "").strip()
+            if not re.fullmatch(r"[1-9][0-9]*", error_chat_id):
+                raise RuntimeError("TELEGRAM_ERROR_CHAT_ID must be a private Telegram chat ID.")
             send_telegram_message(
-                format_failure_message(error)
+                format_failure_message(error), chat_id=error_chat_id
             )
         except Exception as telegram_error:
             print(
