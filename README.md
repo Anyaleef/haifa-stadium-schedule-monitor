@@ -105,7 +105,7 @@ GitHub Actions schedules daily runs at 06:00, 10:35, and 12:45 Israel time. It r
 Scheduled runs skip game-day reminders once the earlier of 15:00 Israel time or one hour before kickoff has passed.
 The workflow commits changes to `state.json` back to the repository so that each future run can compare the current schedule with the previously observed state.
 
-The workflow sends one private Telegram message after each check succeeds or fails, with a link to the run. If Telegram delivery fails, the notification job shows the error in Actions.
+The workflow sends one private Telegram message after each check succeeds or fails, with the date and time in Israel. Failure messages include the reason, timing when available, and a link to the workflow. If Telegram delivery fails, the notification job shows the error in Actions.
 
 To test private delivery, open **Actions → Daily Stadium Schedule Check → Run workflow**, then choose `test-success` or `test-failure` in the **mode** menu. Both modes skip the schedule check and send a message marked `[TEST]`. `test-failure` deliberately produces a failed run.
 

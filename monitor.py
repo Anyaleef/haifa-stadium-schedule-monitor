@@ -26,6 +26,10 @@ TIME_PATTERN = re.compile(
     r"^\d{1,2}:\d{2}$"
 )
 
+class MonitorError(RuntimeError):
+    """A monitor failure with a message safe to include in a status notification."""
+
+
 # WEBSITE PARSING
 def fetch_schedule_html():
     retry_delays = (0, 30, 90, 180, 300)
@@ -45,10 +49,12 @@ def fetch_schedule_html():
             return response.text
         except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as error:
             if attempt == len(retry_delays):
-                raise RuntimeError(
+                raise MonitorError(
                     f"Could not connect to the stadium website after {attempt} attempts."
                 ) from error
             print(f"Stadium website request failed: {type(error).__name__}.", flush=True)
+        except requests.exceptions.HTTPError as error:
+            raise MonitorError(f"The stadium website returned HTTP {error.response.status_code}.") from error
 
 
 def parse_date(date_text):
@@ -74,14 +80,14 @@ def extract_games(html, today):
     soup = BeautifulSoup(html, "html.parser")
     schedule = soup.select_one("section.sos-mx")
     if schedule is None:
-        raise RuntimeError("Could not find the stadium schedule section.")
+        raise MonitorError("Could not find the stadium schedule section.")
 
     games_by_id = {}
     for card in schedule.select("article.somt-card:not(.somt-status-finished)"):
         metadata = [field.get_text(strip=True) for field in card.select(".somt-meta-item")]
         dates = [value for value in metadata if DATE_PATTERN.search(value)]
         if len(dates) != 1:
-            raise RuntimeError("A stadium match card has a missing or ambiguous date.")
+            raise MonitorError("A stadium match card has a missing or ambiguous date.")
 
         parsed_date = parse_date(dates[0])
         if parsed_date["iso"] < today:
@@ -91,17 +97,17 @@ def extract_games(html, today):
         away = card.select_one(".somt-away")
         competition = card.select_one(".somt-subtitle") or card.select_one(".somt-badge")
         if home is None or away is None or competition is None:
-            raise RuntimeError(f"Incomplete stadium fixture for {parsed_date['iso']}.")
+            raise MonitorError(f"Incomplete stadium fixture for {parsed_date['iso']}.")
 
         team1 = home.get_text(" ", strip=True)
         team2 = away.get_text(" ", strip=True)
         competition_name = competition.get_text(" ", strip=True)
         if not all((team1, team2, competition_name)) or normalize_text(team1) == normalize_text(team2):
-            raise RuntimeError(f"Invalid stadium fixture for {parsed_date['iso']}.")
+            raise MonitorError(f"Invalid stadium fixture for {parsed_date['iso']}.")
 
         times = [value for value in metadata if TIME_PATTERN.fullmatch(value)]
         if len(times) > 1:
-            raise RuntimeError(f"Ambiguous kickoff time for {parsed_date['iso']}.")
+            raise MonitorError(f"Ambiguous kickoff time for {parsed_date['iso']}.")
 
         game = {
             "date": parsed_date["iso"],
@@ -116,7 +122,7 @@ def extract_games(html, today):
         key = game_id(game)
         previous = games_by_id.get(key)
         if previous is not None and find_changes(previous, game):
-            raise RuntimeError(f"Conflicting copies of a stadium fixture for {parsed_date['iso']}.")
+            raise MonitorError(f"Conflicting copies of a stadium fixture for {parsed_date['iso']}.")
         games_by_id.setdefault(key, game)
 
     return list(games_by_id.values())
@@ -131,7 +137,7 @@ def validate_schedule_update(previous_index, current_index, today):
     removed = len(future_ids - current_index.keys())
     added = len(current_index.keys() - previous_index.keys())
     if (removed >= 2 and removed * 2 >= len(future_ids)) or added >= 8:
-        raise RuntimeError(
+        raise MonitorError(
             f"Suspicious stadium schedule update ({removed} future removals, "
             f"{added} additions). Kept the last valid schedule."
         )
@@ -228,10 +234,10 @@ def send_telegram_message(message, *, chat_id=None):
         response.raise_for_status()
         payload = response.json()
     except (requests.RequestException, ValueError) as error:
-        raise RuntimeError(f"Telegram send failed ({type(error).__name__}).") from None
+        raise MonitorError(f"Telegram send failed ({type(error).__name__}).") from None
 
     if payload.get("ok") is not True:
-        raise RuntimeError("Telegram did not accept the message.")
+        raise MonitorError("Telegram did not accept the message.")
 
     return payload["result"]["message_id"]
 
@@ -432,7 +438,7 @@ def main():
     print(f"Found {len(current_games)} games.")
 
     if not current_games:
-        raise RuntimeError(
+        raise MonitorError(
             "No games were detected. "
             "The website structure may have changed."
         )
@@ -440,12 +446,12 @@ def main():
     # A deliberate reset sends one current schedule, not a batch of additions.
     if state is not None and state.get("announce_reset_schedule"):
         if any(state[key] for key in ("games", "reminders_sent", "history")):
-            raise RuntimeError("The schedule reset requires completely empty game state.")
+            raise MonitorError("The schedule reset requires completely empty game state.")
 
         current_games.sort(key=lambda game: (game["date"], game["time"] or ""))
         announcement = format_new_games_message(current_games, snapshot=True)
         if len(announcement) > 4000:
-            raise RuntimeError("The reset schedule is too long for one Telegram update.")
+            raise MonitorError("The reset schedule is too long for one Telegram update.")
         send_telegram_message(announcement)
         state.pop("announce_reset_schedule")
         state["games"] = current_games
@@ -683,6 +689,12 @@ if __name__ == "__main__":
     except Exception as error:
         print(f"Monitor failed: {error}")
         if os.environ.get("GITHUB_ACTIONS") == "true":
+            output_path = os.environ.get("GITHUB_OUTPUT")
+            if output_path:
+                reason = str(error) if isinstance(error, MonitorError) else f"Monitor error ({type(error).__name__})."
+                reason = " ".join(reason.split())[:500]
+                with open(output_path, "a", encoding="utf-8") as output:
+                    print(f"failure_reason={reason}", file=output)
             raise
 
         try:
