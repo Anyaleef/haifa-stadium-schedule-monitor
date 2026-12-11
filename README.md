@@ -29,7 +29,7 @@ The community is private, and join requests are reviewed before access is grante
 - Handles games whose kickoff time has not yet been published 
 - Sends a reminder on the day of a scheduled game
 - Sends a Telegram roundup of remaining games through Saturday on the first successful scheduled check each week (Sunday to Saturday, Israel time). Skips the message if no games remain that week.
-- Sends a Telegram warning if the website cannot be read or parsed correctly
+- Sends private Telegram messages for successful and failed workflow runs
 - Stores the latest schedule and a small event history in `state.json`
 - Runs automatically using GitHub Actions
 
@@ -57,7 +57,7 @@ The bot sends different notifications depending on what changed:
 - 🟡 Existing game date or kickoff time changed 
 - ⚠️ Future game removed from the published schedule 
 - 🔴 Game-day reminder
-- 🚨 Monitoring/parsing failure
+- Private workflow status and manual test messages
 
 ## Environment variables
 
@@ -69,7 +69,7 @@ TELEGRAM_CHAT_ID
 TELEGRAM_ERROR_CHAT_ID
 ```
 
-`TELEGRAM_CHAT_ID` is the group chat ID for game notices. `TELEGRAM_ERROR_CHAT_ID` is the private chat ID for failure alerts. Open a private chat with the bot and tap Start before enabling private alerts.
+`TELEGRAM_CHAT_ID` is the group chat ID for game notices. `TELEGRAM_ERROR_CHAT_ID` is the private chat ID for workflow status and manual tests. Open a private chat with the bot and tap Start before enabling private alerts.
 
 ## Running locally
 
@@ -105,7 +105,9 @@ GitHub Actions schedules daily runs at 06:00, 10:35, and 12:45 Israel time. It r
 Scheduled runs skip game-day reminders once the earlier of 15:00 Israel time or one hour before kickoff has passed.
 The workflow commits changes to `state.json` back to the repository so that each future run can compare the current schedule with the previously observed state.
 
-If the monitor encounters an unexpected error, it attempts to send a private Telegram alert and marks the GitHub Actions run as failed. If the private chat ID is missing or Telegram delivery fails, the alert stays in the Actions log.
+The workflow sends one private Telegram message after each check succeeds or fails, with a link to the run. If Telegram delivery fails, the notification job shows the error in Actions.
+
+To test private delivery, open **Actions → Daily Stadium Schedule Check → Run workflow**, then choose `test-success` or `test-failure` in the **mode** menu. Both modes skip the schedule check and send a message marked `[TEST]`. `test-failure` deliberately produces a failed run.
 
 ## Project structure
 

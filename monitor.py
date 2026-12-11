@@ -682,6 +682,8 @@ if __name__ == "__main__":
 
     except Exception as error:
         print(f"Monitor failed: {error}")
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            raise
 
         try:
             error_chat_id = os.environ.get("TELEGRAM_ERROR_CHAT_ID", "").strip()

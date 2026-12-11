@@ -10,9 +10,17 @@ on:
       timezone: "Asia/Jerusalem"
 
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run the monitor or test a private Telegram notification"
+        type: choice
+        default: check
+        options:
+          - check
+          - test-success
+          - test-failure
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: stadium-schedule-state-${{ github.ref }}
@@ -20,6 +28,9 @@ concurrency:
 
 jobs:
   check-page:
+    if: ${{ github.event_name == 'schedule' || inputs.mode == 'check' }}
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -42,7 +53,6 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_ERROR_CHAT_ID: ${{ secrets.TELEGRAM_ERROR_CHAT_ID }}
         run: python monitor.py
 
       - name: Commit updated state
@@ -56,3 +66,85 @@ jobs:
             git pull --rebase
             git push
           fi
+
+  test-status:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'check' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      TEST_MODE: ${{ inputs.mode }}
+    steps:
+      - name: Simulate the selected run result
+        run: |
+          if [[ "$TEST_MODE" == "test-failure" ]]; then
+            echo "Intentionally failing to test the private Telegram notification."
+            exit 1
+          fi
+
+  notify-private:
+    needs: [check-page, test-status]
+    if: ${{ !cancelled() && (needs.check-page.result == 'success' || needs.check-page.result == 'failure' || needs.test-status.result == 'success' || needs.test-status.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Send private Telegram status
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ERROR_CHAT_ID: ${{ secrets.TELEGRAM_ERROR_CHAT_ID }}
+          CHECK_RESULT: ${{ needs.check-page.result }}
+          TEST_RESULT: ${{ needs.test-status.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import urllib.error
+          import urllib.request
+
+          test_result = os.environ["TEST_RESULT"]
+          is_test = test_result != "skipped"
+          result = test_result if is_test else os.environ["CHECK_RESULT"]
+          chat_id = os.environ["TELEGRAM_ERROR_CHAT_ID"].strip()
+          token = os.environ["TELEGRAM_BOT_TOKEN"].strip()
+
+          if not chat_id and not is_test:
+              print("::warning::Set TELEGRAM_ERROR_CHAT_ID to enable private Telegram run status.")
+              raise SystemExit(0)
+          if not re.fullmatch(r"[1-9][0-9]*", chat_id):
+              raise SystemExit("TELEGRAM_ERROR_CHAT_ID must be a private Telegram chat ID.")
+          if not token:
+              raise SystemExit("TELEGRAM_BOT_TOKEN is missing.")
+
+          def telegram(method, **fields):
+              request = urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/{method}",
+                  data=json.dumps(fields).encode(),
+                  headers={"Content-Type": "application/json"},
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      payload = json.load(response)
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f"Telegram {method} returned HTTP {error.code}.") from None
+              except (OSError, ValueError):
+                  raise SystemExit(f"Telegram {method} did not return a valid response.") from None
+              if payload.get("ok") is not True:
+                  raise SystemExit(f"Telegram rejected {method}.")
+              return payload["result"]
+
+          chat = telegram("getChat", chat_id=int(chat_id))
+          if chat.get("type") != "private":
+              raise SystemExit("The configured Telegram chat is not private.")
+
+          prefix = "[TEST] " if is_test else ""
+          status = "succeeded" if result == "success" else "failed"
+          message = f"{prefix}Stadium schedule check {status}.\n{os.environ['RUN_URL']}"
+          telegram(
+              "sendMessage",
+              chat_id=int(chat_id),
+              text=message,
+              link_preview_options={"is_disabled": True},
+          )
+          print("Telegram accepted the private run status.")
+          PY
