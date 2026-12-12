@@ -32,11 +32,14 @@ The community is private, and join requests are reviewed before access is grante
 
 ### Private messages to the maintainer
 
-GitHub Actions sends the result of each scheduled or manual check to the maintainer's private Telegram chat, even when the schedule stays the same.
+Routine scheduled successes stay silent. The maintainer receives private Telegram messages in these cases.
 
-- 🟢 **Success** shows the date and time in Israel.
-- ⚠️ **Possible mass removal** adds a private warning to the check result with the number of missing games and how many await confirmation.
+- 🟢 **Manual success** confirms a live check with the date and time in Israel.
+- 🟢 **Recovery** marks the first successful live check after a failed check on the same branch. A manual recovery sends one message.
+- ⚠️ **Possible mass removal** always adds a warning, even on an otherwise silent scheduled success. It reports how many games are missing and how many await confirmation.
 - 🔴 **Failure** includes the date and time, the reason or failed step, and a link to the [workflow](https://github.com/Anyaleef/haifa-stadium-schedule-monitor/actions/workflows/daily-check.yml). When available, it also shows how long the failed step or job ran.
+
+Recovery detection uses the latest live `check-page` result in recent GitHub Actions history. Notification tests do not count. If history is unavailable, the workflow logs a warning and may miss a recovery notice. Manual confirmations and removal warnings still go through.
 
 If GitHub cannot supply the completion time, the message labels the time it was reported. If private delivery fails, GitHub Actions records the error. The group receives game notices only.
 
@@ -82,7 +85,7 @@ For GitHub Actions, add these repository secrets under **Settings → Secrets an
 | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | Authenticates the bot with Telegram. |
 | `TELEGRAM_CHAT_ID` | Identifies the community group for game alerts. |
-| `TELEGRAM_ERROR_CHAT_ID` | Identifies the maintainer's private chat for success, failure, and test messages. |
+| `TELEGRAM_ERROR_CHAT_ID` | Identifies the maintainer's private chat for manual confirmations, failures, recoveries, warnings, and tests. |
 
 Open a private chat with the bot and tap **Start** before enabling private alerts. Use the positive numeric chat ID. If the private ID is missing, normal workflow checks log a warning and skip the private message. Delivery tests fail until the ID is configured.
 
