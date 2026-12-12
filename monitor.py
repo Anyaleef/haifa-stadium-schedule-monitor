@@ -128,19 +128,27 @@ def extract_games(html, today):
     return list(games_by_id.values())
 
 
-def validate_schedule_update(previous_index, current_index, today):
-    # Old dates normally roll off the board, and completed same-day matches
-    # can disappear after kickoff. Neither should count as a mass removal.
+def classify_removals(previous_index, current_index, today, pending):
     future_ids = {
         key for key, game in previous_index.items() if game["date"] > today
     }
-    removed = len(future_ids - current_index.keys())
-    added = len(current_index.keys() - previous_index.keys())
-    if (removed >= 2 and removed * 2 >= len(future_ids)) or added >= 8:
-        raise MonitorError(
-            f"Suspicious stadium schedule update ({removed} future removals, "
-            f"{added} additions). Kept the last valid schedule."
-        )
+    missing = future_ids - current_index.keys()
+    held = set()
+    if len(missing) >= 2 and len(missing) * 2 >= len(future_ids):
+        held = missing.difference(pending)
+        if held:
+            warning = (
+                f"{len(missing)} of {len(future_ids)} future games are missing from the stadium website. "
+                f"Awaiting a second valid check for {len(held)} newly missing "
+                f"{'game' if len(held) == 1 else 'games'}."
+            )
+            print(warning)
+            if os.environ.get("GITHUB_OUTPUT"):
+                with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                    print(f"removal_warning={warning}", file=output)
+            elif os.environ.get("TELEGRAM_ERROR_CHAT_ID"):
+                send_private_alert(f"⚠️ {warning}")
+    return missing - held, held
 
 
 def normalize_text(text):
@@ -240,6 +248,27 @@ def send_telegram_message(message, *, chat_id=None):
         raise MonitorError("Telegram did not accept the message.")
 
     return payload["result"]["message_id"]
+
+
+def send_private_alert(message):
+    chat_id = os.environ.get("TELEGRAM_ERROR_CHAT_ID", "").strip()
+    if not re.fullmatch(r"[1-9][0-9]*", chat_id):
+        raise RuntimeError("TELEGRAM_ERROR_CHAT_ID must be a private Telegram chat ID.")
+    send_telegram_message(message, chat_id=chat_id)
+
+
+def game_batches(games, formatter):
+    # Keep complete fixtures and HTML tags together in each Telegram message.
+    batch = []
+    for game in games:
+        if len(formatter(batch + [game])) > 4000:
+            if not batch or len(formatter([game])) > 4000:
+                raise MonitorError("A single fixture is too long for a Telegram message.")
+            yield batch
+            batch = []
+        batch.append(game)
+    if batch:
+        yield batch
 
 
 def format_new_games_message(games, *, snapshot=False):
@@ -389,6 +418,11 @@ def send_weekly_roundup(state, games, local_date):
         return
 
     week_end = (week_start + timedelta(days=6)).isoformat()
+    pending = set(state.get("pending_removals", []))
+    if any(game_id(game) in pending and game["date"] <= week_end for game in state["games"]):
+        print("Deferring this week's roundup until missing games are checked again.")
+        return
+
     weekly_games = sorted(
         (game for game in games if local_date.isoformat() <= game["date"] <= week_end),
         key=lambda game: (game["date"], game["time"] or "99:99", game_id(game)),
@@ -494,7 +528,9 @@ def main():
             for game in current_games
         }
 
-        validate_schedule_update(previous_index, current_index, today)
+        removed_ids, held_ids = classify_removals(
+            previous_index, current_index, today, state.get("pending_removals", [])
+        )
 
         previous_ids = set(previous_index)
         current_ids = set(current_index)
@@ -513,16 +549,12 @@ def main():
         )
 
         if new_games:
-            send_telegram_message(
-                format_new_games_message(new_games)
-            )
-
-            for game in new_games:
-                add_history(
-                    state,
-                    "game_added",
-                    game=deepcopy(game),
-                )
+            for batch in game_batches(new_games, format_new_games_message):
+                send_telegram_message(format_new_games_message(batch))
+                for game in batch:
+                    add_history(state, "game_added", game=deepcopy(game))
+                state["games"].extend(batch)
+                save_state(state)
 
             print(
                 f"Sent new-game notification for "
@@ -586,12 +618,9 @@ def main():
 
         # ----- Removed games -----
 
-        removed_ids = previous_ids - current_ids
-
         removed_games = [
             previous_index[game_key]
             for game_key in removed_ids
-            if previous_index[game_key]["date"] > today
         ]
 
         removed_games.sort(
@@ -599,18 +628,13 @@ def main():
         )
 
         if removed_games:
-            send_telegram_message(
-                format_removed_games_message(
-                    removed_games
-                )
-            )
-
-            for game in removed_games:
-                add_history(
-                    state,
-                    "game_removed",
-                    game=deepcopy(game),
-                )
+            for batch in game_batches(removed_games, format_removed_games_message):
+                send_telegram_message(format_removed_games_message(batch))
+                for game in batch:
+                    add_history(state, "game_removed", game=deepcopy(game))
+                sent_ids = {game_id(game) for game in batch}
+                state["games"] = [game for game in state["games"] if game_id(game) not in sent_ids]
+                save_state(state)
 
             print(
                 f"Detected {len(removed_games)} "
@@ -618,10 +642,14 @@ def main():
             )
 
         else:
-            print("No future games were removed.")
+            print("No confirmed future removals.")
 
-        # Always update stored schedule
-        state["games"] = current_games
+        # Retain unconfirmed games so a reappearance is not announced as a new game.
+        state["games"] = current_games + [previous_index[key] for key in sorted(held_ids)]
+        if held_ids:
+            state["pending_removals"] = sorted(held_ids)
+        else:
+            state.pop("pending_removals", None)
 
         save_state(state)
 
@@ -698,12 +726,7 @@ if __name__ == "__main__":
             raise
 
         try:
-            error_chat_id = os.environ.get("TELEGRAM_ERROR_CHAT_ID", "").strip()
-            if not re.fullmatch(r"[1-9][0-9]*", error_chat_id):
-                raise RuntimeError("TELEGRAM_ERROR_CHAT_ID must be a private Telegram chat ID.")
-            send_telegram_message(
-                format_failure_message(error), chat_id=error_chat_id
-            )
+            send_private_alert(format_failure_message(error))
         except Exception as telegram_error:
             print(
                 "Could not send Telegram failure alert: "

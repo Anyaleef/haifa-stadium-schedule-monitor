@@ -26,7 +26,7 @@ The community is private, and join requests are reviewed before access is grante
 | --- | --- |
 | 🟢 New games | A game appears on the published schedule. |
 | 🟡 Schedule change | A game moves to a different date or its kickoff time changes, including when the stadium first publishes the time. |
-| ⚠️ Game removed | A game disappears before its scheduled date. This alone does not confirm a cancellation. |
+| ⚠️ Game removed | A future game disappears from the schedule. Large removals require a second check. Removal alone does not confirm cancellation. |
 | 🔴 Game-day reminder | A check finds a game scheduled for today and the bot has no record of sending its reminder. |
 | 📆 Weekly roundup | The first scheduled check to reach the roundup each week lists games from that day through Saturday. If there are none, the bot skips the message. |
 
@@ -35,6 +35,7 @@ The community is private, and join requests are reviewed before access is grante
 GitHub Actions sends the result of each scheduled or manual check to the maintainer's private Telegram chat, even when the schedule stays the same.
 
 - 🟢 **Success** shows the date and time in Israel.
+- ⚠️ **Possible mass removal** adds a private warning to the check result with the number of missing games and how many await confirmation.
 - 🔴 **Failure** includes the date and time, the reason or failed step, and a link to the [workflow](https://github.com/Anyaleef/haifa-stadium-schedule-monitor/actions/workflows/daily-check.yml). When available, it also shows how long the failed step or job ran.
 
 If GitHub cannot supply the completion time, the message labels the time it was reported. If private delivery fails, GitHub Actions records the error. The group receives game notices only.
@@ -65,7 +66,13 @@ The workflow uses Python 3.12, Requests, BeautifulSoup, and the Telegram Bot API
 2. It matches games by home team, away team, and competition. It compares the date and kickoff time against the saved schedule. If `state.json` is missing, the first check establishes a baseline without announcing every game as new.
 3. The monitor records the schedule, reminder IDs, weekly roundup status, and up to 100 recent events in `state.json`. GitHub Actions commits changes back to the branch for the next check.
 
-The monitor keeps the previous schedule if the page is unreadable or empty. It also rejects updates that add eight or more games at once or remove at least two future games representing half or more of the remaining future schedule.
+### Large schedule changes
+
+The bot accepts any number of new games and splits long announcements into multiple Telegram messages.
+
+If at least two future games disappear and they account for at least half of the previously listed future games, the bot warns the maintainer privately and saves their IDs in `pending_removals`. Other additions and changes still go to the group.
+
+The next valid scheduled or manual check confirms each missing game separately. The group hears only about games that are still missing and still in the future. A returning game keeps its original identity. Failed fetches, empty or unreadable schedules, and notification tests leave pending removals untouched. If a pending game falls within the current week, the weekly roundup waits for a scheduled check after the uncertainty clears.
 
 ## Configuration
 
@@ -81,7 +88,7 @@ Open a private chat with the bot and tap **Start** before enabling private alert
 
 ## Running locally
 
-Running `python monitor.py` performs a live check and writes to the local `state.json`. It can send group messages, including reminders after the scheduled cutoff. Local runs send private alerts only on failure. Use a workflow test mode above to test private delivery in isolation.
+Running `python monitor.py` performs a live check and writes to the local `state.json`. It can send group messages, including reminders after the scheduled cutoff. Local runs can send private failure alerts and warnings about possible mass removals. Use a workflow test mode above to test private delivery in isolation.
 
 Install the dependencies with Python 3.12.
 

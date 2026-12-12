@@ -36,6 +36,7 @@ jobs:
 
     outputs:
       failure_reason: ${{ steps.monitor.outputs.failure_reason }}
+      removal_warning: ${{ steps.monitor.outputs.removal_warning }}
 
     steps:
       - name: Check out latest branch state
@@ -99,6 +100,7 @@ jobs:
           CHECK_RESULT: ${{ needs.check-page.result }}
           TEST_RESULT: ${{ needs.test-status.result }}
           FAILURE_REASON: ${{ needs.check-page.outputs.failure_reason }}
+          REMOVAL_WARNING: ${{ needs.check-page.outputs.removal_warning }}
           GITHUB_TOKEN: ${{ github.token }}
           WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/daily-check.yml
         run: |
@@ -203,6 +205,10 @@ jobs:
                   duration_label = "Failed step" if failed_step.get("started_at") else "Check job"
                   message += f"\n{duration_label} duration: {duration}"
               message += f"\n\nGitHub Actions: {os.environ['WORKFLOW_URL']}"
+          warning = os.environ.get("REMOVAL_WARNING")
+          if warning and not is_test:
+              message += f"\n\n⚠️ {warning}"
+
           telegram(
               "sendMessage",
               chat_id=int(chat_id),
