@@ -1,8 +1,8 @@
 # Haifa Stadium Alert Bot
 
- ![Status](https://img.shields.io/badge/status-active-brightgreen) ![Use](https://img.shields.io/badge/use-personal%20project-blue)
- 
-A personal Python automation project that tracks publicly available Haifa Stadium game schedule information and sends Telegram alerts when relevant schedule information changes.
+![Status](https://img.shields.io/badge/status-active-brightgreen) ![Use](https://img.shields.io/badge/use-personal%20project-blue)
+
+A personal Python bot that tracks the Sammy Ofer Stadium game schedule in Haifa and sends Telegram alerts in Hebrew.
 
 > [!CAUTION]
 > **Disclaimer:** This is an independent, unofficial community project and is not affiliated with or endorsed by Sammy Ofer Stadium.
@@ -14,66 +14,76 @@ Instead of manually checking the stadium website, this project monitors the sche
 
 ## Live alerts
 
-Join the private Telegram community to receive Haifa Stadium schedule updates, changes, and game-day reminders:
-[Haifa Stadium Alerts community](https://t.me/+a9wMn-xBOO81YzBk)
+Join the [Haifa Stadium Alerts community](https://t.me/+a9wMn-xBOO81YzBk) for schedule changes, game-day reminders, and weekly roundups.
 
 The community is private, and join requests are reviewed before access is granted.
 
-## Features
+## Telegram notifications
 
-- Checks the official Haifa Stadium schedule page every morning with two backup runs
-- Parses individual games into structured data: competition, teams, date, and kickoff time
-- Detects newly published games 
-- Detects changes to an existing game's date or kickoff time
-- Detects future games that disappear from the published schedule, while ignoring removals on or after the scheduled game date
-- Handles games whose kickoff time has not yet been published 
-- Sends a reminder on the day of a scheduled game
-- Sends a Telegram roundup of remaining games through Saturday on the first successful scheduled check each week (Sunday to Saturday, Israel time). Skips the message if no games remain that week.
-- Sends private Telegram messages for successful and failed workflow runs
-- Stores the latest schedule and a small event history in `state.json`
-- Runs automatically using GitHub Actions
+### Community group
 
-## Tech stack
+| Alert | When the bot sends it |
+| --- | --- |
+| 🟢 New games | A game appears on the published schedule. |
+| 🟡 Schedule change | A game moves to a different date or its kickoff time changes, including when the stadium first publishes the time. |
+| ⚠️ Game removed | A game disappears before its scheduled date. This alone does not confirm a cancellation. |
+| 🔴 Game-day reminder | A check finds a game scheduled for today and the bot has no record of sending its reminder. |
+| 📆 Weekly roundup | The first scheduled check to reach the roundup each week lists games from that day through Saturday. If there are none, the bot skips the message. |
 
-- Python 3.12
-- Requests
-- BeautifulSoup
-- Telegram Bot API
-- GitHub Actions
+### Private messages to the maintainer
+
+GitHub Actions sends the result of each scheduled or manual check to the maintainer's private Telegram chat, even when the schedule stays the same.
+
+- 🟢 **Success** shows the date and time in Israel.
+- 🔴 **Failure** includes the date and time, the reason or failed step, and a link to the [workflow](https://github.com/Anyaleef/haifa-stadium-schedule-monitor/actions/workflows/daily-check.yml). When available, it also shows how long the failed step or job ran.
+
+If GitHub cannot supply the completion time, the message labels the time it was reported. If private delivery fails, GitHub Actions records the error. The group receives game notices only.
+
+## Automation
+
+GitHub Actions schedules three checks every day at **06:00, 10:35, and 12:45 Israel time**. All three run even if the first check succeeds. Checks on the same branch run one at a time.
+
+Scheduled checks skip game-day reminders after **15:00 or one hour before kickoff**, whichever comes first. If kickoff is unknown, the cutoff is 15:00. For example, a 15:00 kickoff has a 14:00 reminder cutoff.
+
+### Manual runs
+
+Open [Daily Stadium Schedule Check](https://github.com/Anyaleef/haifa-stadium-schedule-monitor/actions/workflows/daily-check.yml), select **Run workflow**, and choose a mode.
+
+| Mode | What happens |
+| --- | --- |
+| `check` | Runs a live check, can send group alerts, and saves schedule changes. Manual checks skip the weekly roundup and can send a pending reminder after the scheduled cutoff. |
+| `test-success` | Simulates a successful check and sends a private 🟢 test message. |
+| `test-failure` | Deliberately fails the `test-status` job and sends a private 🔴 test message. The overall run appears red by design. |
+
+Both tests skip the stadium website and leave `state.json` untouched. Look for a green **notify-private** job to confirm Telegram accepted the `[TEST]` message.
 
 ## How it works
 
-The monitor retrieves publicly available game schedule information and converts each listed game into structured data.
+The workflow uses Python 3.12, Requests, BeautifulSoup, and the Telegram Bot API.
 
-Each game is identified using the two teams and the competition name, while its date and kickoff time are treated as details that may change.
-On each run, the latest schedule is compared with the previously saved state. The monitor can detect newly added games, changes to existing games, and future games that are no longer listed.
+1. The monitor fetches the stadium schedule. For connection errors and timeouts, it makes up to **five attempts** per check, waiting 30, 90, 180, and 300 seconds between attempts. HTTP errors stop the check immediately.
+2. It matches games by home team, away team, and competition. It compares the date and kickoff time against the saved schedule. If `state.json` is missing, the first check establishes a baseline without announcing every game as new.
+3. The monitor records the schedule, reminder IDs, weekly roundup status, and up to 100 recent events in `state.json`. GitHub Actions commits changes back to the branch for the next check.
 
-The current state and a limited history of detected events are stored locally for comparison with future runs.
+The monitor keeps the previous schedule if the page is unreadable or empty. It also rejects updates that add eight or more games at once or remove at least two future games representing half or more of the remaining future schedule.
 
-## Telegram notifications
+## Configuration
 
-The bot sends different notifications depending on what changed:
-- 🟢 New game added
-- 🟡 Existing game date or kickoff time changed 
-- ⚠️ Future game removed from the published schedule 
-- 🔴 Game-day reminder
-- Private workflow status and manual test messages
+For GitHub Actions, add these repository secrets under **Settings → Secrets and variables → Actions**. For local runs, use environment variables with the same names.
 
-## Environment variables
+| Name | Purpose |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | Authenticates the bot with Telegram. |
+| `TELEGRAM_CHAT_ID` | Identifies the community group for game alerts. |
+| `TELEGRAM_ERROR_CHAT_ID` | Identifies the maintainer's private chat for success, failure, and test messages. |
 
-The Telegram credentials are not stored in the code.
-They are provided through environment variables and configured as GitHub Actions secrets:
-```Text
-TELEGRAM_BOT_TOKEN
-TELEGRAM_CHAT_ID
-TELEGRAM_ERROR_CHAT_ID
-```
-
-`TELEGRAM_CHAT_ID` is the group chat ID for game notices. `TELEGRAM_ERROR_CHAT_ID` is the private chat ID for workflow status and manual tests. Open a private chat with the bot and tap Start before enabling private alerts.
+Open a private chat with the bot and tap **Start** before enabling private alerts. Use the positive numeric chat ID. If the private ID is missing, normal workflow checks log a warning and skip the private message. Delivery tests fail until the ID is configured.
 
 ## Running locally
 
-Install dependencies:
+Running `python monitor.py` performs a live check and writes to the local `state.json`. It can send group messages, including reminders after the scheduled cutoff. Local runs send private alerts only on failure. Use a workflow test mode above to test private delivery in isolation.
+
+Install the dependencies with Python 3.12.
 
 ```bash
 pip install -r requirements.txt
@@ -99,16 +109,6 @@ export TELEGRAM_ERROR_CHAT_ID="your_private_chat_id"
 python monitor.py
 ```
 
-## Automation
-
-GitHub Actions schedules daily runs at 06:00, 10:35, and 12:45 Israel time. It runs one check at a time and reads the latest saved state before each attempt. The workflow can also be triggered manually from the Actions tab.
-Scheduled runs skip game-day reminders once the earlier of 15:00 Israel time or one hour before kickoff has passed.
-The workflow commits changes to `state.json` back to the repository so that each future run can compare the current schedule with the previously observed state.
-
-The workflow sends one private Telegram message after each check succeeds or fails, with the date and time in Israel. Failure messages include the reason, timing when available, and a link to the workflow. If Telegram delivery fails, the notification job shows the error in Actions.
-
-To test private delivery, open **Actions → Daily Stadium Schedule Check → Run workflow**, then choose `test-success` or `test-failure` in the **mode** menu. Both modes skip the schedule check and send a message marked `[TEST]`. `test-failure` deliberately produces a failed run.
-
 ## Project structure
 
 ```text
@@ -127,7 +127,6 @@ haifa-stadium-schedule-monitor/
 
 The parser depends on the structure and wording of the official stadium website.
 Significant changes to the site's HTML or schedule format may require an update to the parser.
-The monitor is designed to fail visibly rather than silently accept an empty or unreadable schedule.
 
 A competition-name change is treated as a different game identity. In that case, the monitor may report the previous entry as removed and the updated entry as newly added.
 
