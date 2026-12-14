@@ -45,7 +45,9 @@ If GitHub cannot supply the completion time, the message labels the time it was 
 
 ## Automation
 
-GitHub Actions schedules three checks every day at **06:00, 10:35, and 12:45 Israel time**. All three run even if the first check succeeds. Checks on the same branch run one at a time.
+GitHub Actions requests a run every two hours at minute 13 in Israel time. GitHub can delay starts, so a lightweight job checks the actual local time. Only runs arriving **from 06:00 until 15:00** can start an automatic stadium check. With no delays these checks run at 06:13, 08:13, 10:13, 12:13 and 14:13. Checks on the same branch run one at a time.
+
+The monitor checks the time again before fetching, after retries and before sending group alerts. Outside the window it leaves pending alerts for a later check. If no check succeeds in time, a game-day reminder can be missed. Private diagnostics and manual runs are exempt.
 
 Scheduled checks skip game-day reminders after **15:00 or one hour before kickoff**, whichever comes first. If kickoff is unknown, the cutoff is 15:00. For example, a 15:00 kickoff has a 14:00 reminder cutoff.
 

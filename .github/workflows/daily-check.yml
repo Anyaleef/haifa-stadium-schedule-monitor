@@ -2,11 +2,8 @@ name: Daily Stadium Schedule Check
 
 on:
   schedule:
-    - cron: "0 6 * * *"
-      timezone: "Asia/Jerusalem"
-    - cron: "35 10 * * *"
-      timezone: "Asia/Jerusalem"
-    - cron: "45 12 * * *"
+    # Spread opportunities across the day even when GitHub dispatches late.
+    - cron: "13 */2 * * *"
       timezone: "Asia/Jerusalem"
 
   workflow_dispatch:
@@ -27,8 +24,25 @@ concurrency:
   queue: max
 
 jobs:
+  window:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      open: ${{ steps.clock.outputs.open }}
+    steps:
+      - id: clock
+        run: |
+          hour=$(TZ=Asia/Jerusalem date +%-H)
+          if (( hour >= 6 && hour < 15 )); then
+            echo "open=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Outside 06:00–15:00 Israel time. Skipping scheduled check."
+          fi
+
   check-page:
-    if: ${{ github.event_name == 'schedule' || inputs.mode == 'check' }}
+    needs: window
+    if: ${{ !cancelled() && (needs.window.outputs.open == 'true' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'check')) }}
     permissions:
       contents: write
     runs-on: ubuntu-latest

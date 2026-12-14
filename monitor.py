@@ -220,6 +220,9 @@ def add_history(state, event_type, **data):
 def send_telegram_message(message, *, chat_id=None):
     bot_token = os.environ["TELEGRAM_BOT_TOKEN"]
     if chat_id is None:
+        if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and not scheduled_window_open():
+            # Stop before the caller records an unsent group alert as delivered.
+            raise MonitorError("Scheduled window closed before Telegram delivery.")
         chat_id = os.environ["TELEGRAM_CHAT_ID"]
 
     api_url = (
@@ -454,7 +457,16 @@ def reminder_deadline(game, local_date):
     return min(afternoon, kickoff - timedelta(hours=1))
 
 
+def scheduled_window_open():
+    return 6 <= datetime.now(ISRAEL_TZ).hour < 15
+
+
 def main():
+    scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+    if scheduled and not scheduled_window_open():
+        print("Outside scheduled hours. Skipping check.")
+        return
+
     state = load_state()
     if (
         state is not None
@@ -465,6 +477,10 @@ def main():
         return
 
     html = fetch_schedule_html()
+    if scheduled and not scheduled_window_open():
+        print("Window closed during fetch. Leaving state unchanged.")
+        return
+
     local_date = datetime.now(ISRAEL_TZ).date()
     today = local_date.isoformat()
     current_games = extract_games(html, today)
@@ -678,7 +694,7 @@ def main():
 
         if (
             os.environ.get("GITHUB_EVENT_NAME") == "schedule"
-            and datetime.now(ISRAEL_TZ) > reminder_deadline(game, local_date)
+            and (not scheduled_window_open() or datetime.now(ISRAEL_TZ) > reminder_deadline(game, local_date))
         ):
             print(f"Reminder deadline passed for {game['team1']} vs {game['team2']}.")
             continue
